@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RepoLens · Source evidence, not guesses</title>
+<style>
+:root{color-scheme:dark;--bg:#101418;--panel:#171d23;--line:#2b3947;--text:#eef4f9;--muted:#a5b5c5;--accent:#9eecc3}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:15px/1.6 system-ui,sans-serif;margin:0}main{max-width:920px;margin:auto;padding:40px 20px}.eyebrow{color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:2px}h1{font-size:clamp(36px,7vw,64px);line-height:1.1;margin:13px 0}p{color:var(--muted)}form,.result{border:1px solid var(--line);background:var(--panel);padding:20px;border-radius:14px;margin:25px 0}label{display:block;font-weight:600;margin-bottom:10px}input,button{font:inherit;border-radius:8px;padding:11px}input{width:100%;border:1px solid #415164;background:#101418;color:var(--text)}button{border:0;background:var(--accent);color:#13301f;font-weight:700;cursor:pointer;margin:12px 5px 0 0}.example{background:#263643;color:var(--text);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap}.citation{border:1px solid var(--line);padding:16px;border-radius:8px;margin:12px 0}.path{color:var(--accent);overflow-wrap:anywhere;font:600 14px ui-monospace,monospace}pre{background:#0c1116;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:6px}code{font:13px/1.6 ui-monospace,SFMono-Regular,monospace}.tag{font-size:12px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}a{color:var(--accent)}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body><main>
+<div class="eyebrow">Developer utility / read-only workspace</div>
+<h1>RepoLens<span style="color:var(--accent)">.</span></h1>
+<p>Ask a question about the indexed codebase. Every result is an exact, checkable source excerpt. No model or API key needed in offline mode.</p>
+<div class="row"><span class="tag" id="health">Loading index…</span><span class="tag">Lexical retrieval</span><span class="tag">No external requests</span></div>
+<form id="ask"><label for="question">What do you want to find?</label>
+<input id="question" maxlength="500" required placeholder="Where are maximum retries configured?" autocomplete="off">
+<button id="submit" type="submit">Find evidence</button>
+<div class="row" aria-label="Example questions"><button class="example" type="button" data-question="Where are maximum retries configured?">Retry limit</button><button class="example" type="button" data-question="How is express delivery fee calculated?">Express pricing</button><button class="example" type="button" data-question="What is the database encryption algorithm?">Insufficient evidence</button></div>
+</form>
+<section class="result" aria-live="polite" aria-label="Search results"><h2 id="status">Ready to explore</h2><p id="answer">Try an example question above.</p><div id="citations"></div></section>
+<footer><a href="/docs">OpenAPI docs</a> · <a href="/api/files">Indexed files</a> · A source match is not proof of semantic correctness.</footer>
+</main>
+<script>
+const q=document.getElementById("question"), status=document.getElementById("status"), answer=document.getElementById("answer"), cards=document.getElementById("citations");
+const submit=document.getElementById("submit");
+fetch("/health").then(r => r.json()).then(data => document.getElementById("health").textContent = `${data.files} indexed files · offline`).catch(()=>{document.getElementById("health").textContent="Index unavailable";});
+document.querySelectorAll("[data-question]").forEach(b=>b.onclick=()=>{q.value=b.dataset.question;document.getElementById("ask").requestSubmit();});
+document.getElementById("ask").onsubmit=async e=>{
+  e.preventDefault();submit.disabled=true;cards.replaceChildren();status.textContent="Finding evidence…";answer.textContent="";
+  try{
+    const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q.value})});
+    if(!r.ok)throw Error("Request failed");const data=await r.json();
+    status.textContent=data.status==="evidence_found"?"Verified source excerpts":"Insufficient evidence";answer.textContent=data.answer;
+    for(const c of data.citations){const article=document.createElement("article");article.className="citation";
+      const label=document.createElement("div");label.className="path";label.textContent=`${c.path}:L${c.start_line}–L${c.end_line}`;
+      const pre=document.createElement("pre"), code=document.createElement("code");code.textContent=c.quote.split("\n").map((line,i)=>`${String(i+c.start_line).padStart(3)}  ${line}`).join("\n");
+      pre.append(code);article.append(label,pre);cards.append(article);}
+  }catch{status.textContent="Service unavailable";answer.textContent="Please retry when the local API is running.";}finally{submit.disabled=false;}
+};
+</script>
+</body></html>
