@@ -7,6 +7,7 @@ import math
 import os
 import re
 import stat
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
@@ -40,6 +41,8 @@ def terms(value: str) -> set[str]:
     def normalize(word: str) -> str:
         if word == "maximum":
             return "max"
+        if word in {"rounded", "rounding"}:
+            return "round"
         if len(word) > 4 and word.endswith("ies"):
             return word[:-3] + "y"
         if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
@@ -109,6 +112,24 @@ class SourceIndex:
 
     def __init__(self, sources: Mapping[str, Source]):
         self.sources = MappingProxyType(dict(sources))
+        # Compute immutable lexical features once, not on every request.
+        # Directory names are useful for navigation, but not evidence of a match.
+        empty_terms: frozenset[str] = frozenset()
+        self._line_terms = MappingProxyType({
+            path: tuple(frozenset(tokens) if (tokens := terms(line)) else empty_terms
+                        for line in source.lines)
+            for path, source in self.sources.items()
+        })
+        self._file_terms = MappingProxyType({
+            path: frozenset(terms(PurePosixPath(path).name))
+            for path in self.sources
+        })
+        self._doc_terms = MappingProxyType({
+            path: frozenset().union(*lines) for path, lines in self._line_terms.items()
+        })
+        self._frequencies = MappingProxyType(dict(Counter(
+            term for tokens in self._doc_terms.values() for term in tokens
+        )))
 
     @classmethod
     def build(cls, root: Path) -> "SourceIndex":
@@ -172,28 +193,28 @@ class SourceIndex:
         query = terms(question)
         if not query:
             return []
-        doc_tokens = {path: terms(path + " " + "\n".join(source.lines))
-                      for path, source in self.sources.items()}
-        frequencies = {term: sum(term in tokens for tokens in doc_tokens.values()) for term in query}
-        weights = {term: 1 + math.log((len(self.sources) + 1) / (freq + 1))
-                   for term, freq in frequencies.items()}
+        weights = {term: 1 + math.log((len(self.sources) + 1) /
+                                     (self._frequencies.get(term, 0) + 1))
+                   for term in query}
         minimum = 1 if len(query) == 1 else max(2, math.ceil(len(query) * 0.4))
         matches: list[tuple[float, str, int, int]] = []
-        for path, source in self.sources.items():
-            if len(query & doc_tokens[path]) < minimum:
+        for path, line_terms in self._line_terms.items():
+            if len(query & self._doc_terms[path]) < minimum:
                 continue
-            path_terms = terms(path)
-            line_terms = [terms(line) for line in source.lines]
+            filename_hits = query & self._file_terms[path]
             for offset, line in enumerate(line_terms):
                 if not (query & line):
                     continue
-                start, end = max(0, offset - 2), min(len(line_terms), offset + 4)
+                start, end = max(0, offset - 2), min(len(line_terms), offset + 6)
                 window = set().union(*line_terms[start:end])
-                hit = query & (window | path_terms)
+                hit = query & window
                 if len(hit) < minimum:
                     continue
                 score = sum(weights[t] for t in hit)
                 score += 0.55 * sum(weights[t] for t in query & line)
+                # Filename evidence is a modest tie-breaker only; actual
+                # source lines must satisfy the coverage requirement.
+                score += 0.15 * sum(weights[t] for t in filename_hits & hit)
                 matches.append((score, path, start + 1, end))
         out: list[Citation] = []
         for _, path, start, end in sorted(matches, key=lambda item: (-item[0], item[1], item[2], item[3])):
