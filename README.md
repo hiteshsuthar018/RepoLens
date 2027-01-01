@@ -44,6 +44,7 @@ flowchart LR
 - **Python retrieval** splits identifiers into lexical terms, ranks short source spans, and declines queries with weak coverage. The immutable snapshot precomputes lexical features; directory names alone cannot satisfy evidence coverage, and filename matches only break ties between source-backed spans. It is deterministic, not semantic search.
 - **Citation validator** independently reconstructs exact source lines and compares their hash and quote. The offline and optional model paths use the same validator. The model may select from the deterministic top-five candidate spans; it cannot add free-form answers or invented references.
 - **Read-only MCP tools** expose only bounded search and read of approved source data. Files are opened with anchored directory descriptors and no-follow flags on Linux/macOS. Symlinks, hidden paths, common credential filenames, oversized files and some recognizable secrets are filtered. Source snapshots are bounded to 250 files, 2 MiB, 64 KiB per file and 500 traversed directories.
+- **HTTP input boundary** rejects POST bodies over 8 KiB before JSON parsing (declared length and actual streamed bytes), malformed lengths with HTTP 400, and schema-invalid questions with HTTP 422. Questions must be 2–500 characters after trimming; unknown fields are rejected.
 - **Observability** logs request ID, evidence count, status and latency; not questions or source text.
 
 ## Optional agentic mode (Strands + MCP)
@@ -68,7 +69,7 @@ python -m unittest discover -s tests -v
 
 Tests cover supported answers, insufficient evidence, tampered quotes, unrelated spans, traversal and symlink rejection, size/sensitive-name filters, immutable snapshot behavior, API response shape and source access. The synthetic retrieval regression suite checks 10 supported questions for expected exact evidence in the top three, five unsupported questions for abstention, misleading directory names, and deterministic concurrent search. These are curated regressions, not a claim of accuracy on arbitrary repositories. The optional MCP test also verifies a real stdio list/search/read round trip and denied traversal; it is skipped when the MCP SDK is absent.
 
-Validation: twelve tests passed with Python 3.12, FastAPI 0.141.1, Pydantic 2.13.4 and MCP 1.29.0. A live loopback Uvicorn server returned HTTP 200 for the UI, health endpoint and verified retry evidence. The optional Strands cloud model call and container build were not executed; no model credentials or spend were used.
+Validation: eighteen tests passed with Python 3.12, FastAPI 0.141.1, Pydantic 2.13.4 and MCP 1.29.0. A live loopback Uvicorn server returned HTTP 200 for the UI, health endpoint and verified retry evidence. The optional Strands cloud model call and container build were not executed; no model credentials or spend were used.
 
 Container build (optional):
 
@@ -79,6 +80,6 @@ docker run --rm -p 127.0.0.1:8000:8000 repolens
 
 ## Limitations and roadmap
 
-This is an MVP, not a production security boundary or a semantic fact checker. Exact quotations establish provenance, not that a claim is true. Secret filtering is defense in depth, not exhaustive. Only use curated non-sensitive source; a hostile local writer can still affect an untrusted filesystem. No cloud model invocation is assumed or billed. API authentication, configurable search quality, stronger retrieval evaluation, rate limits, CI and a richer UI are natural next increments.
+This is an MVP, not a production security boundary or a semantic fact checker. Exact quotations establish provenance, not that a claim is true. Secret filtering is defense in depth, not exhaustive. Only use curated non-sensitive source; a hostile local writer can still affect an untrusted filesystem. No cloud model invocation is assumed or billed. API authentication, configurable search quality, stronger retrieval evaluation, request rate/time limits and a richer UI are natural next increments. The existing GitHub Actions workflow runs offline tests on pushes and pull requests.
 
 The synthetic ParcelPost examples have no external business data. Source was developed with AI assistance; no employer project or code was copied. Review and understand the implementation before presenting it as part of a portfolio.
