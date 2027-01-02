@@ -83,3 +83,9 @@ docker run --rm -p 127.0.0.1:8000:8000 repolens
 This is an MVP, not a production security boundary or a semantic fact checker. Exact quotations establish provenance, not that a claim is true. Secret filtering is defense in depth, not exhaustive. Only use curated non-sensitive source; a hostile local writer can still affect an untrusted filesystem. No cloud model invocation is assumed or billed. API authentication, configurable search quality, stronger retrieval evaluation, request rate/time limits and a richer UI are natural next increments. The existing GitHub Actions workflow runs offline tests on pushes and pull requests.
 
 The synthetic ParcelPost examples have no external business data. Source was developed with AI assistance; no employer project or code was copied. Review and understand the implementation before presenting it as part of a portfolio.
+
+### Inspect and reuse evidence in the browser
+
+Search for a source excerpt, then select **Inspect surrounding source**. The UI reads the bounded span from the same immutable snapshot and checks the file hash, path, line range, and exact quoted lines before showing the surrounding code with evidence highlighted. A mismatch is reported instead of displayed as verified. **Copy citation** includes the exact path, line range, snapshot SHA-256, and quote (with a selectable manual fallback when clipboard access is unavailable). Verification establishes snapshot identity, not semantic correctness. No remote requests are made by the UI.
+
+For a DOM-only smoke test using the actual HTTP API without a browser binary, start the app on port 8765, install `jsdom` locally and run `node tests/ui_dom_smoke.cjs`. It exercises exact context verification, copy fallback, mismatch rejection, abstention, and local-only network requests. This is a DOM test, not a visual browser/layout test.

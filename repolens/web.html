@@ -6,7 +6,7 @@
 <title>RepoLens · Source evidence, not guesses</title>
 <style>
 :root{color-scheme:dark;--bg:#101418;--panel:#171d23;--line:#2b3947;--text:#eef4f9;--muted:#a5b5c5;--accent:#9eecc3}
-*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:15px/1.6 system-ui,sans-serif;margin:0}main{max-width:920px;margin:auto;padding:40px 20px}.eyebrow{color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:2px}h1{font-size:clamp(36px,7vw,64px);line-height:1.1;margin:13px 0}p{color:var(--muted)}form,.result{border:1px solid var(--line);background:var(--panel);padding:20px;border-radius:14px;margin:25px 0}label{display:block;font-weight:600;margin-bottom:10px}input,button{font:inherit;border-radius:8px;padding:11px}input{width:100%;border:1px solid #415164;background:#101418;color:var(--text)}button{border:0;background:var(--accent);color:#13301f;font-weight:700;cursor:pointer;margin:12px 5px 0 0}.example{background:#263643;color:var(--text);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap}.citation{border:1px solid var(--line);padding:16px;border-radius:8px;margin:12px 0}.path{color:var(--accent);overflow-wrap:anywhere;font:600 14px ui-monospace,monospace}pre{background:#0c1116;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:6px}code{font:13px/1.6 ui-monospace,SFMono-Regular,monospace}.tag{font-size:12px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}a{color:var(--accent)}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:15px/1.6 system-ui,sans-serif;margin:0}main{max-width:920px;margin:auto;padding:40px 20px}.eyebrow{color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:2px}h1{font-size:clamp(36px,7vw,64px);line-height:1.1;margin:13px 0}p{color:var(--muted)}form,.result{border:1px solid var(--line);background:var(--panel);padding:20px;border-radius:14px;margin:25px 0}label{display:block;font-weight:600;margin-bottom:10px}input,button{font:inherit;border-radius:8px;padding:11px}input{width:100%;border:1px solid #415164;background:#101418;color:var(--text)}button{border:0;background:var(--accent);color:#13301f;font-weight:700;cursor:pointer;margin:12px 5px 0 0}.example{background:#263643;color:var(--text);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap}.citation{border:1px solid var(--line);padding:16px;border-radius:8px;margin:12px 0}.path{color:var(--accent);overflow-wrap:anywhere;font:600 14px ui-monospace,monospace}pre{background:#0c1116;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:6px}code{font:13px/1.6 ui-monospace,SFMono-Regular,monospace}.tag{font-size:12px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}a{color:var(--accent)}button:disabled{opacity:.55;cursor:wait}.citation-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.citation-actions button{margin-top:0;background:#263643;color:var(--text);font-size:13px}.fingerprint{font:12px ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}.notice{font-size:13px;min-height:1.4em;margin:8px 0}.context-panel{border-top:1px solid var(--line);margin-top:15px;padding-top:8px}.source-line{display:block;white-space:pre-wrap}.source-line.match{background:#21382e;border-left:3px solid var(--accent);padding-left:5px}.source-line:not(.match){padding-left:8px}.export{width:100%;font:13px/1.6 ui-monospace,monospace;color:var(--text);background:#0c1116;border:1px solid #415164;border-radius:6px;padding:10px;resize:vertical}.file-label{display:block;font-size:13px;color:var(--muted)}button:focus-visible,input:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}
 </style>
 </head>
 <body><main>
@@ -24,20 +24,74 @@
 </main>
 <script>
 const q=document.getElementById("question"), status=document.getElementById("status"), answer=document.getElementById("answer"), cards=document.getElementById("citations");
-const submit=document.getElementById("submit");
-fetch("/health").then(r => r.json()).then(data => document.getElementById("health").textContent = `${data.files} indexed files · offline`).catch(()=>{document.getElementById("health").textContent="Index unavailable";});
-document.querySelectorAll("[data-question]").forEach(b=>b.onclick=()=>{q.value=b.dataset.question;document.getElementById("ask").requestSubmit();});
-document.getElementById("ask").onsubmit=async e=>{
-  e.preventDefault();submit.disabled=true;cards.replaceChildren();status.textContent="Finding evidence…";answer.textContent="";
+const form=document.getElementById("ask"), submit=document.getElementById("submit"), examples=[...document.querySelectorAll("[data-question]")];
+let busy=false;
+async function jsonRequest(url, options) {
+  const response=await fetch(url,options);
+  if(!response.ok)throw new Error("Request failed");
+  return response.json();
+}
+function node(tag,cls,text){
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  if(text!==undefined)el.textContent=text;
+  return el;
+}
+function lineCode(c,original){
+  const pre=node("pre"),code=node("code");
+  for(const [i,txt] of c.quote.split("\n").entries()){
+    const n=c.start_line+i;
+    code.append(node("span","source-line"+(original&&n>=original.start_line&&n<=original.end_line?" match":""),String(n).padStart(3)+"  "+txt));
+  }
+  pre.append(code);return pre;
+}
+function citationCard(c){
+  const article=node("article","citation"),label=node("div","path",`${c.path}:L${c.start_line}–L${c.end_line}`);
+  const fingerprint=node("p","fingerprint","Snapshot SHA-256: "+c.sha256);
+  const actions=node("div","citation-actions"),contextBtn=node("button",null,"Inspect surrounding source"),copyBtn=node("button",null,"Copy citation");
+  contextBtn.type=copyBtn.type="button";contextBtn.setAttribute("aria-expanded","false");
+  const feedback=node("p","notice");feedback.setAttribute("role","status");
+  const context=node("div","context-panel");context.hidden=true;
+  const exportBox=node("textarea","export");exportBox.hidden=true;exportBox.readOnly=true;exportBox.rows=6;exportBox.setAttribute("aria-label","Citation text to copy");
+  actions.append(contextBtn,copyBtn);
+  article.append(label,fingerprint,lineCode(c),actions,feedback,context,exportBox);
+  contextBtn.onclick=async()=>{
+    if(!context.hidden){context.hidden=true;contextBtn.setAttribute("aria-expanded","false");contextBtn.textContent="Inspect surrounding source";return;}
+    contextBtn.disabled=true;feedback.textContent="Checking the indexed source…";
+    try{
+      const files=await jsonRequest("/api/files"),file=files.find(f=>f.path===c.path);
+      if(!file||file.sha256!==c.sha256)throw new Error("Snapshot changed");
+      const start=Math.max(1,c.start_line-6),end=Math.min(file.lines,c.end_line+6,start+23);
+      if(end<c.end_line)throw new Error("Span unavailable");
+      const params=new URLSearchParams({path:c.path,start:String(start),end:String(end)});
+      const span=await jsonRequest("/api/source?"+params);
+      const slice=span.quote.split("\n").slice(c.start_line-start,c.end_line-start+1).join("\n");
+      if(span.path!==c.path||span.sha256!==c.sha256||span.start_line!==start||span.end_line!==end||slice!==c.quote)throw new Error("Citation does not match source");
+      context.replaceChildren(node("p","file-label",`Lines ${start}–${end} · original evidence highlighted`),lineCode(span,c));
+      context.hidden=false;contextBtn.setAttribute("aria-expanded","true");contextBtn.textContent="Hide surrounding source";
+      feedback.textContent="Exact excerpt and snapshot hash match.";
+    }catch{feedback.textContent="Could not verify this citation against the current snapshot. Run the search again.";context.hidden=true;}
+    finally{contextBtn.disabled=false;}
+  };
+  copyBtn.onclick=async()=>{
+    const cite=`${c.path}:L${c.start_line}–L${c.end_line}\nSHA-256: ${c.sha256}\n\n${c.quote}`;
+    try{await navigator.clipboard.writeText(cite);feedback.textContent="Citation copied with its source hash.";exportBox.hidden=true;}
+    catch{exportBox.value=cite;exportBox.hidden=false;exportBox.focus();exportBox.select();feedback.textContent="Clipboard unavailable. Copy the selected citation text manually.";}
+  };
+  return article;
+}
+jsonRequest("/health").then(data=>document.getElementById("health").textContent=`${data.files} indexed files · offline`).catch(()=>{document.getElementById("health").textContent="Index unavailable";});
+for(const b of examples)b.onclick=()=>{if(!busy){q.value=b.dataset.question;form.requestSubmit();}};
+form.onsubmit=async e=>{
+  e.preventDefault();if(busy)return;busy=true;
+  submit.disabled=true;examples.forEach(b=>b.disabled=true);q.readOnly=true;
+  cards.replaceChildren();status.textContent="Finding evidence…";answer.textContent="";
   try{
-    const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q.value})});
-    if(!r.ok)throw Error("Request failed");const data=await r.json();
+    const data=await jsonRequest("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q.value})});
     status.textContent=data.status==="evidence_found"?"Verified source excerpts":"Insufficient evidence";answer.textContent=data.answer;
-    for(const c of data.citations){const article=document.createElement("article");article.className="citation";
-      const label=document.createElement("div");label.className="path";label.textContent=`${c.path}:L${c.start_line}–L${c.end_line}`;
-      const pre=document.createElement("pre"), code=document.createElement("code");code.textContent=c.quote.split("\n").map((line,i)=>`${String(i+c.start_line).padStart(3)}  ${line}`).join("\n");
-      pre.append(code);article.append(label,pre);cards.append(article);}
-  }catch{status.textContent="Service unavailable";answer.textContent="Please retry when the local API is running.";}finally{submit.disabled=false;}
+    for(const c of data.citations)cards.append(citationCard(c));
+  }catch{status.textContent="Service unavailable";answer.textContent="Please retry when the local API is running.";}
+  finally{busy=false;submit.disabled=false;examples.forEach(b=>b.disabled=false);q.readOnly=false;}
 };
 </script>
 </body></html>
